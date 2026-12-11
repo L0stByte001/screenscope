@@ -1,0 +1,9 @@
+<resources>
+    <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#DEDEDE</item>
+        <item name="colorOnPrimary">#202020</item>
+        <item name="colorSecondaryContainer">#3D3D3D</item>
+        <item name="colorOnSecondaryContainer">#EFEFEF</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

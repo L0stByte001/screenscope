@@ -1,0 +1,40 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <queries>
+        <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+            <data android:scheme="https"/>
+        </intent>
+    </queries>
+    <application android:label="ScreenScope" android:icon="@drawable/ic_scope"
+        android:allowBackup="false" android:theme="@style/AppTheme" android:usesCleartextTraffic="false">
+        <activity android:name=".SetupActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".ScopeActivity" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity="${applicationId}.assist"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="adjustNothing"/>
+        <activity android:name=".QrSourceActivity" android:exported="false"/>
+        <service android:name=".ScopeAssistant" android:exported="true" android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter><action android:name="android.service.voice.VoiceInteractionService"/></intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/assistant"/>
+        </service>
+        <service android:name=".ScopeSessions" android:exported="true" android:permission="android.permission.BIND_VOICE_INTERACTION"/>
+        <service android:name=".NoSpeechRecognition" android:exported="true" android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter><action android:name="android.speech.RecognitionService"/></intent-filter>
+        </service>
+        <service android:name=".QrDecoderService" android:exported="false"
+            android:isolatedProcess="true" android:process=":qr_decoder"/>
+        <provider android:name=".LensImageProvider" android:authorities="${applicationId}.lens" android:exported="false"/>
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.selection" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths"/>
+        </provider>
+    </application>
+</manifest>

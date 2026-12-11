@@ -1,0 +1,8 @@
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="io.github.l0stbyte001.screenscope.ScopeSessions"
+    android:recognitionService="io.github.l0stbyte001.screenscope.NoSpeechRecognition"
+    android:supportsAssist="true"
+    android:usesAssistData="true"
+    android:usesAssistScreenshots="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="false"
+    android:supportsLocalInteraction="false"/>

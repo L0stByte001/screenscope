@@ -1,0 +1,15 @@
+<resources>
+    <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#444444</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#E6E6E6</item>
+        <item name="colorOnSecondaryContainer">#202020</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="ScopeResultsTheme" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">#444444</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:isLightTheme">true</item>
+    </style>
+</resources>
