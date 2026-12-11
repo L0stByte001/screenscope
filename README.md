@@ -53,4 +53,4 @@ Open ScreenScope, tap **Default assistant**, and select **ScreenScope** in Andro
 
 ## License
 
-ScreenScope's original code is licensed under [Zero-Clause BSD (0BSD)](LICENSE). Third-party dependencies retain their own licenses.
+ScreenScope's original code is available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use is not licensed. Third-party dependencies retain their own licenses.
