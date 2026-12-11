@@ -10,7 +10,7 @@ tools="${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/37.0.0"
 "$tools/zipalign" -c -P 16 4 "$apk"
 badging=$("$tools/aapt2" dump badging "$apk")
 grep -q "name='io.github.l0stbyte001.screenscope'" <<<"$badging"
-grep -q "versionName='0.5.37'" <<<"$badging"
+grep -q "versionName='0.5.38'" <<<"$badging"
 grep -q "targetSdkVersion:'37'" <<<"$badging"
 grep -q "native-code: 'arm64-v8a'" <<<"$badging"
 grep -q "launchable-activity: name='io.github.l0stbyte001.screenscope.SetupActivity'" <<<"$badging"

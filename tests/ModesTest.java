@@ -205,6 +205,22 @@ public final class ModesTest {
         expect(TextIntel.scan("https://example.org/?value=foo@example.com").size()==1,"no spurious email inside URL");
         expect(contains(TextIntel.scan("Visita esempio.it/contatti."),TextIntel.Kind.LINK,"esempio.it/contatti"),"bare web links");
         expect(TextIntel.scan("Scrivi a foo@example.com.").size()==1,"no spurious link inside email");
+        for(String line : List.of("123456 è il tuo codice di verifica.", "123456è il tuo codice di verifica.",
+                                   "123456èil tuo codice di verifica.", "123 456È il tuo codice di verifica.",
+                                   "123456e\u0300 il tuo codice di verifica.")) {
+            var page=TextIntel.indexPage(List.of(line));
+            expect(page.actions().size()==1 && page.actions().get(0).hit().kind()==TextIntel.Kind.OTP
+                && page.actions().get(0).hit().value().equals("123456"),"copy only the OTP despite missing OCR spacing");
+            var badge=page.badges().get(0);
+            expect(badge.start()==0 && line.substring(badge.start(),badge.end()).replace(" ","").equals("123456"),
+                "OTP badge ends before the joined sentence");
+        }
+        for(String line : List.of("123456è il tuo ordine.", "123456789è il tuo codice di verifica.",
+                                   "123 456789è il tuo codice di verifica.", "ID123456è il tuo codice di verifica.",
+                                   "123456è il tuo codice di verificato.",
+                                   "https://example.org/123456è il tuo codice di verifica.")) {
+            expect(count(TextIntel.scan(line),TextIntel.Kind.OTP)==0,"do not extract code from unrelated or oversized tokens");
+        }
         System.out.println("OCR text tests passed: substring highlights, email, phone, OTP and safe link actions.");
     }
     private static void badgeTests() {

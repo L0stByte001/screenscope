@@ -1,4 +1,4 @@
-# ScreenScope 0.5.37
+# ScreenScope 0.5.38
 
 A separate Android assistant for selecting content already on screen. The debug APK targets Android 17 and packages native libraries for ARM64 phones.
 

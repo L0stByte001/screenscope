@@ -43,6 +43,13 @@ final class TextIntel {
         "(?![a-z0-9]|[ \\t-][0-9])",FLAGS);
     private static final Pattern OTP_AFTER=Pattern.compile("(?<![a-z0-9])"+TOKEN+
         "(?![a-z0-9])[ \\t:–—-]{1,7}(?:is[ \\t]+(?:your[ \\t]+)?|è[ \\t]+(?:il[ \\t]+)?(?:tuo[ \\t]+)?)?\\b"+OTP_LABEL+"\\b",FLAGS);
+    // OCR can drop the narrow gap between the bold digits and the Italian verb.
+    // Recover only numeric codes followed by explicit verification wording.
+    private static final Pattern OTP_JOINED_IT=Pattern.compile(
+        "(?<![\\p{L}\\p{N}_])(?<![0-9][ \\t\\u00a0-])([0-9](?:[ \\t\\u00a0-]?[0-9]){3,7})"
+        +"(?:è|e\\u0300)[ \\t\\u00a0]*(?:(?:il|un)[ \\t\\u00a0]+)?(?:tuo[ \\t\\u00a0]+)?"
+        +"codice[ \\t\\u00a0]+(?:monouso|otp|(?:di[ \\t\\u00a0]+)?"
+        +"(?:verifica|sicurezza|conferma|accesso|autenticazione))(?![\\p{L}\\p{N}_])",FLAGS);
     private static final Pattern PHONE=Pattern.compile(
         "(?<![\\p{L}\\p{N}@./:\\-])(?:(?:\\+|00)[ ]?)?(?:\\([0-9]{2,5}\\)|[0-9])[0-9() .\\u00a0-]{5,23}[0-9](?![\\p{L}\\p{N}@./:\\-])");
     private static final Pattern PHONE_LABEL=Pattern.compile(
@@ -111,6 +118,7 @@ final class TextIntel {
         }
         addOtp(text,OTP_BEFORE,hits,claimedUrls);
         addOtp(text,OTP_AFTER,hits,claimedUrls);
+        addOtp(text,OTP_JOINED_IT,hits,claimedUrls);
         Matcher phones=PHONE.matcher(text);
         while(phones.find()) {
             if(overlaps(hits,phones.start(),phones.end()) || overlaps(claimedUrls,phones.start(),phones.end())) continue;
@@ -151,7 +159,7 @@ final class TextIntel {
         while(codes.find()) {
             int from=codes.start(1),to=codes.end(1);
             if(overlaps(hits,from,to) || overlaps(urls,from,to)) continue;
-            String value=codes.group(1).replaceAll("[ \\u00a0-]","");
+            String value=codes.group(1).replaceAll("[ \\t\\u00a0-]","");
             if(value.codePoints().noneMatch(Character::isDigit)) continue;
             hits.add(new Located(new Hit(Kind.OTP,value,null),from,to));
         }
