@@ -27,6 +27,10 @@ Online features use the data needed for the action you choose:
 
 Use the offline features for private content. Before searching or sharing, check the selection, especially if the screen contains a verification code, private message, or account details.
 
+## Privacy roadmap
+
+I plan to replace Google Lens with a more privacy-preserving image search option, ideally one that runs on-device where practical. If online image search is still needed, I want to explore ways to minimize or anonymize what leaves the device. Neither change is implemented yet. I'm open to suggestions for alternative providers, local tools, or other approaches.
+
 ## Build the APK
 
 Install JDK 21, Gradle 9.3.1, and the Android SDK Command-line Tools. Set `JAVA_HOME` and `ANDROID_HOME` to your JDK and SDK directories, and make `gradle` and `sdkmanager` available on your `PATH`.
@@ -46,3 +50,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Open ScreenScope, tap **Default assistant**, and select **ScreenScope** in Android settings. Enable **Use screen and app data** so Android can provide the screenshot. Protected screens cannot be captured.
+
+## License
+
+ScreenScope's original code is licensed under [Zero-Clause BSD (0BSD)](LICENSE). Third-party dependencies retain their own licenses.
