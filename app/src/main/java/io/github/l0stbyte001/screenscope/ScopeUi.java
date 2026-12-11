@@ -958,7 +958,7 @@ final class ScopeUi {
                 chip=addAction(label,() -> {
                     hideFindKeyboard();
                     confirm("Open this link in your default browser?\n\n"+uri,"Open link",() -> openInBrowser(uri));
-                });
+                },true);
             } else {
                 chip=addAction(label,() -> copy(hit.value(),hit.kind()==TextIntel.Kind.OTP),true);
             }
