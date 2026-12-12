@@ -6,6 +6,12 @@
         <item name="colorOnSecondaryContainer">#202020</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
+    <style name="ScopeOverlayTheme" parent="AppTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
     <style name="ScopeResultsTheme" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">#444444</item>
         <item name="colorOnPrimary">#FFFFFF</item>

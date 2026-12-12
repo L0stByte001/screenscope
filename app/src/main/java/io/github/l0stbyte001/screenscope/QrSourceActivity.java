@@ -142,13 +142,13 @@ public final class QrSourceActivity extends Activity {
     private void show(QrPayload qr) {
         results.addView(MaterialUi.text(this,QrActions.describe(qr),16,R.attr.colorOnSurface));
         if(qr.web()!=null)
-            action("Open link",() -> confirm("Open in your default browser?",""+qr.web(),() -> {
+            action("Open link",() -> confirm("Open in your default browser?",qr.web().toString(),"Open link",() -> {
                 Intent intent=QrActions.browserIntent(this,Uri.parse(qr.web().toString()));
                 if(intent==null) status.setText("Choose a default browser in Android settings first.");
                 else launch(intent);
             }));
         else if(qr.usableWifi())
-            action("Add Wi-Fi",() -> confirm("Add Wi-Fi network?",qr.wifi().getSsid()+"\nAndroid will ask you to confirm.",() -> {
+            action("Add Wi-Fi",() -> confirm("Add Wi-Fi network?",qr.wifi().getSsid()+"\nAndroid will ask you to confirm.","Continue",() -> {
                 try { launch(QrActions.wifiIntent(qr)); }
                 catch(IllegalArgumentException ex) { status.setText("Android could not use these Wi-Fi details."); }
             }));
@@ -161,9 +161,8 @@ public final class QrSourceActivity extends Activity {
             new MaterialAlertDialogBuilder(this).setTitle("Raw data").setView(scroll).setPositiveButton("Done",null).show();
         });
     }
-    private void confirm(String title,String detail,Runnable approved) {
-        new MaterialAlertDialogBuilder(this).setTitle(title).setMessage(detail).setNegativeButton("Cancel",null)
-            .setPositiveButton("Continue",(d,n) -> approved.run()).show();
+    private void confirm(String title,String detail,String label,Runnable approved) {
+        MaterialUi.confirmation(this,title,detail,label,approved).show();
     }
     private void action(String label,Runnable next) {
         var b=MaterialUi.button(this,label,false);

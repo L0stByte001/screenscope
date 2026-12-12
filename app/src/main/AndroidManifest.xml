@@ -16,7 +16,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <activity android:name=".ScopeActivity" android:exported="false"
+        <activity android:name=".ScopeActivity" android:exported="false" android:theme="@style/ScopeOverlayTheme"
             android:excludeFromRecents="true" android:taskAffinity="${applicationId}.assist"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode"
             android:windowSoftInputMode="adjustNothing"/>

@@ -48,7 +48,6 @@ public final class SetupActivity extends Activity {
         assistant.addView(state);
         var android=row(assistant,"Default assistant",blue);
         android.setOnClickListener(v -> AssistantSetup.open(this));
-
         int teal=night?0xffb7e5df:0xff135653;
         var translation=section(panel,"Translation",night?0xff173633:0xffe6f5f2,teal);
         translationButton=row(translation,"",teal);
@@ -73,7 +72,7 @@ public final class SetupActivity extends Activity {
         var versionRow=MaterialUi.text(this,"Version "+version,14,R.attr.colorOnSurfaceVariant);
         versionRow.setPadding(dp(4),dp(7),dp(4),dp(12));
         panel.addView(versionRow);
-        ScrollView scroll=new ScrollView(this);
+        var scroll=new ScrollView(this);
         scroll.addView(panel,new ScrollView.LayoutParams(-1,-2));
         setContentView(scroll);
     }

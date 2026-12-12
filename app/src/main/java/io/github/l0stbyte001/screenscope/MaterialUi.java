@@ -1,6 +1,10 @@
 package io.github.l0stbyte001.screenscope;
 
 import android.content.Context;
+import android.content.DialogInterface;
+import android.graphics.Typeface;
+import androidx.appcompat.app.AlertDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.LinearLayout;
@@ -18,6 +22,22 @@ final class MaterialUi {
         MaterialButton b=new MaterialButton(c,null,filled?R.attr.materialButtonStyle:R.attr.materialButtonOutlinedStyle);
         b.setText(label); b.setAllCaps(false);
         return b;
+    }
+    static AlertDialog confirmation(Context c,String title,String detail,String approve,Runnable approved) {
+        var dialog=new MaterialAlertDialogBuilder(c)
+            .setTitle(title).setMessage(detail).setNegativeButton("Cancel",null)
+            .setPositiveButton(approve,(d,which) -> approved.run()).create();
+        dialog.setOnShowListener(ignored -> {
+            int ink=color(dialog.getContext(),R.attr.colorOnSurface);
+            for(int which : new int[]{DialogInterface.BUTTON_NEGATIVE,DialogInterface.BUTTON_POSITIVE}) {
+                var button=dialog.getButton(which);
+                button.setAllCaps(false);
+                button.setTextColor(ink);
+                button.setMinimumHeight(dp(c,48));
+                if(which==DialogInterface.BUTTON_POSITIVE) button.setTypeface(button.getTypeface(),Typeface.BOLD);
+            }
+        });
+        return dialog;
     }
     static TextView text(Context c,String value,int size,int colorAttr) {
         TextView t=new MaterialTextView(c);

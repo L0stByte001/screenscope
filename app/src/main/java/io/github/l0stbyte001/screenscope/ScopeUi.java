@@ -6,6 +6,7 @@ import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.*;
 import android.app.Activity;
+import androidx.appcompat.app.AlertDialog;
 
 import android.view.View;
 import android.view.Gravity;
@@ -50,6 +51,7 @@ final class ScopeUi {
     private android.graphics.Insets safe=android.graphics.Insets.NONE;
     private ModeCarousel carousel;
     private SearchResultsSheet resultsSheet;
+    private AlertDialog confirmation;
     private HorizontalScrollView actionScroll;
     private Button copyAll;
     private FrameLayout.LayoutParams copyAllPosition;
@@ -88,7 +90,10 @@ final class ScopeUi {
     private String extracted="", translated="";
     private List<SelectionView.Block> translationBlocks=List.of();
     private final Runnable noCapture=() -> {
-        if(active && pending==null && status!=null) setStatus(mode==QR?"Take a photo or choose an image.":NO_SCREEN);
+        if(active && pending==null && status!=null) {
+            root.setBackgroundColor(0xff101010);
+            setStatus(mode==QR?"Take a photo or choose an image.":NO_SCREEN);
+        }
     };
 
     ScopeUi(Activity host) {
@@ -108,12 +113,15 @@ final class ScopeUi {
         if(!active) return;
         ui.removeCallbacks(noCapture);
         pending=screenshot;
+        root.setBackgroundColor(0xff101010);
         setPreviewScreen(pending,null);
+        if(screenshot!=null) preview.playIntroScan();
         analyze();
     }
 
     boolean back() {
-        if(languagePicker!=null) closeLanguagePicker();
+        if(confirmation!=null) dismissConfirmation();
+        else if(languagePicker!=null) closeLanguagePicker();
         else if(resultsSheet!=null) resultsSheet.back();
         else if(findOpen) setFindOpen(false);
         else return false;
@@ -143,6 +151,7 @@ final class ScopeUi {
     private void clearContent() {
         extracted=""; translated=""; detected=""; textHits=List.of();
         translationBlocks=List.of(); qrPayload=null; rawVisible=false; selectionWasSet=false;
+        dismissConfirmation();
         dismissInfo();
     }
 
@@ -173,7 +182,8 @@ final class ScopeUi {
                 if(focused && findKeyboardRequested) post(ScopeUi.this::showFindKeyboardIfReady);
             }
         };
-        root.setBackgroundColor(0xff101010);
+        // Keep the underlying app visible until the assistant provides its screenshot.
+        root.setBackgroundColor(Color.TRANSPARENT);
         preview=new SelectionView(context,this::analyze,this::textSelectionChanged,this::syncCropToolbar,
             () -> setFindOpen(false));
         root.addView(preview,new FrameLayout.LayoutParams(-1,-1));
@@ -957,7 +967,7 @@ final class ScopeUi {
                 Uri uri=Uri.parse(hit.link().toString()).normalizeScheme();
                 chip=addAction(label,() -> {
                     hideFindKeyboard();
-                    confirm("Open this link in your default browser?\n\n"+uri,"Open link",() -> openInBrowser(uri));
+                    confirm("Open in your default browser?",uri.toString(),"Open link",() -> openInBrowser(uri));
                 },true);
             } else {
                 chip=addAction(label,() -> copy(hit.value(),hit.kind()==TextIntel.Kind.OTP),true);
@@ -986,12 +996,13 @@ final class ScopeUi {
     private void confirmQrWeb() {
         if(qrPayload==null || qrPayload.web()==null) return;
         Uri uri=Uri.parse(qrPayload.web().toString());
-        confirm("Open this link in your default browser?\n\n"+uri,"Open link",() -> openInBrowser(uri));
+        confirm("Open in your default browser?",uri.toString(),"Open link",() -> openInBrowser(uri));
     }
     private void confirmQrWifi() {
         if(qrPayload==null || !qrPayload.usableWifi()) return;
         QrPayload payload=qrPayload;
-        confirm("Add “"+payload.wifi().getSsid()+"” to Android Wi-Fi?\n\nAndroid will ask you to confirm. Your phone may connect if the network is in range.",
+        confirm("Add Wi-Fi network?",payload.wifi().getSsid()
+            +"\n\nAndroid will ask you to confirm. Your phone may connect if the network is in range.",
             "Continue",() -> addWifi(payload));
     }
     private void addWifi(QrPayload payload) {
@@ -1009,7 +1020,7 @@ final class ScopeUi {
     private void openInBrowser(Uri uri) {
         Intent intent=QrActions.browserIntent(context,uri);
         if(intent==null) {
-            cancelPrompt(); setStatus("Choose a default browser in Android settings first."); return;
+            setStatus("Choose a default browser in Android settings first."); return;
         }
         launch(intent);
     }
@@ -1087,16 +1098,28 @@ final class ScopeUi {
         syncCropToolbar();
     }
 
-    private void confirm(String message,String label,Runnable action) {
-        showInfo(message);
-        actions.removeAllViews();
-        addAction("Cancel",this::cancelPrompt);
-        addAction(label,action);
+    private void confirm(String title,String detail,String label,Runnable action) {
+        if(!active || host.isFinishing() || host.isDestroyed()) return;
+        dismissConfirmation();
+        // Keep the command buttons inside the modal. OCR refreshes replace the
+        // scrolling HUD's children and must not remove confirmation controls.
+        var dialog=MaterialUi.confirmation(context,title,detail,label,() -> {
+            dismissConfirmation();
+            if(active) action.run();
+        });
+        confirmation=dialog;
+        dialog.setOnDismissListener(ignored -> {
+            if(confirmation==dialog) confirmation=null;
+        });
+        dialog.show();
     }
-    private void cancelPrompt() {
-        if(mode==QR && qrPayload!=null) showQrDetails(); else dismissInfo();
-        refreshActions();
+
+    private void dismissConfirmation() {
+        var dialog=confirmation;
+        confirmation=null;
+        if(dialog!=null) dialog.dismiss();
     }
+
     private void showInfo(String message) {
         infoText.setText(message); info.setVisibility(View.VISIBLE); info.scrollTo(0,0); syncCropToolbar();
     }

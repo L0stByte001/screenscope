@@ -1,12 +1,19 @@
 package io.github.l0stbyte001.screenscope;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Context;
+import android.view.animation.LinearInterpolator;
 import android.graphics.*;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.HapticFeedbackConstants;
 import android.text.Layout;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.RelativeSizeSpan;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import java.util.ArrayList;
@@ -15,6 +22,11 @@ import com.google.mlkit.vision.text.Text;
 
 final class SelectionView extends View {
     private final Paint imagePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final ScanRipple scanRipple;
+    private final Path scanReveal=new Path();
+    private final ScanOrigin scanOrigin=ScanOrigin.FINAL;
+    private ValueAnimator introScan;
+    private float scanProgress;
     // Material Design swatches: Blue 300, Pink 200, Amber 300, Teal 200,
     // Deep Purple 200, Deep Orange 200, Light Green 300.
     private static final int[] LASSO_COLORS={
@@ -29,10 +41,17 @@ final class SelectionView extends View {
     record Crop(Bitmap bitmap,int x,int y) {}
     private List<TranslationBlock> ocrLines=List.of();
     private boolean ocrVisible;
-    record Block(String text,OcrGeometry geometry,int sourceLines) {}
-    private record TranslationBlock(OcrGeometry geometry,float padding,StaticLayout layout,OverlayPalette palette) {
-        float scale() { return Math.min(1,Math.max(1,geometry.height()-2*padding)/Math.max(1,layout.getHeight())); }
-        float top() { return (geometry.height()-layout.getHeight()*scale())/2; }
+    private static final float MEASURE_SIZE=128f;
+    record Block(String text,OcrGeometry geometry,int sourceLines,float sourceSize) {}
+    private record TranslationBlock(OcrGeometry geometry,float padding,StaticLayout layout,TextBackdrop backdrop,
+                                    float xScale,float measuredTop,float measuredHeight,float yScaleLimit) {
+        float scale() {
+            return Math.min(yScaleLimit,OverlayTextFit.verticalScale(measuredHeight,geometry.height()-2*padding));
+        }
+        float scaleX() { return xScale; }
+        float top() {
+            return OverlayTextFit.centerInk(measuredTop,measuredHeight,scale(),geometry.height());
+        }
         String text() { return layout.getText().toString(); }
     }
     private List<TranslationBlock> translated=List.of();
@@ -82,19 +101,54 @@ final class SelectionView extends View {
         lineOutline.set(line);
         lineOutline.setStrokeWidth(dp(5));
         lineOutline.setColor(0xe6202020);
-        setBackgroundColor(0xff101010);
+        scanRipple=new ScanRipple(c);
         handlePaint.setStrokeCap(Paint.Cap.ROUND);
         ocrText.setColor(0xfffafafa);
         ocrText.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
     }
     void setScreen(Bitmap bitmap) { setScreen(bitmap,null); }
     void setScreen(Bitmap bitmap,CropBox crop) {
+        stopIntroScan();
         screen=bitmap;
         clearOcr();
         reset();
         measureImage();
         queuedCrop=crop;
         restoreQueuedCrop();
+    }
+
+    void playIntroScan() {
+        if(screen==null || !ValueAnimator.areAnimatorsEnabled()) return;
+        stopIntroScan();
+        scanProgress=0;
+        var animation=ValueAnimator.ofFloat(0f,1f);
+        introScan=animation;
+        RippleTuning tuning=RippleTuning.FINAL;
+        scanRipple.configure(tuning);
+        animation.setDuration(tuning.durationMs());
+        animation.setInterpolator(new LinearInterpolator());
+        animation.addUpdateListener(value -> {
+            scanProgress=(float)value.getAnimatedValue();
+            invalidate();
+        });
+        animation.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator ended) {
+                if(introScan==ended) introScan=null;
+                invalidate();
+            }
+        });
+        animation.start();
+    }
+
+    private void stopIntroScan() {
+        var animation=introScan;
+        introScan=null;
+        if(animation!=null) animation.cancel();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        stopIntroScan();
+        super.onDetachedFromWindow();
     }
 
     CropBox normalizedCrop() {
@@ -112,56 +166,186 @@ final class SelectionView extends View {
     void clearOcr() { ocrLines=List.of(); findMatches=List.of(); badges=List.of(); translated=List.of(); translationVisible=false; clearTextSelection(); invalidate(); }
     void showOcr(boolean visible) { ocrVisible=visible; translationVisible=false; clearTextSelection(); invalidate(); }
     void showTranslation() { translationVisible=true; ocrVisible=false; clearTextSelection(); invalidate(); }
+    private static OcrGeometry geometry(Point[] corners,Rect box,Crop crop) {
+        OcrGeometry geom=null;
+        if(corners!=null && corners.length>=4 && corners[0]!=null && corners[1]!=null && corners[3]!=null)
+            geom=OcrGeometry.rotated(corners[0].x,corners[0].y,corners[1].x,corners[1].y,
+                corners[3].x,corners[3].y,crop.x(),crop.y());
+        if(geom==null && box!=null)
+            geom=OcrGeometry.axisAligned(box.left,box.top,box.right,box.bottom,crop.x(),crop.y());
+        return geom;
+    }
+
+    private static Paint referencePaint() {
+        var paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        paint.setTextSize(MEASURE_SIZE);
+        return paint;
+    }
+
+    private static float measuredSize(Paint reference,String text,float height,Rect ink) {
+        reference.getTextBounds(text,0,text.length(),ink);
+        if(ink.height()==0) {
+            ink.top=(int)Math.floor(reference.ascent());
+            ink.bottom=(int)Math.ceil(reference.descent());
+        }
+        return OverlayTextFit.fontSize(height,ink.height(),MEASURE_SIZE);
+    }
+
+    private record SourceLine(String text,OcrGeometry geometry,float size) {}
+
     static List<Block> translationBlocks(Text doc,Crop crop) {
         ArrayList<Block> blocks=new ArrayList<>();
-        for (Text.TextBlock block:doc.getTextBlocks()) {
+        Paint reference=referencePaint();
+        Rect ink=new Rect();
+        for(Text.TextBlock block:doc.getTextBlocks()) {
             String text=block.getText().trim();
-            if (text.isEmpty()) continue;
-            Point[] c=block.getCornerPoints();
-            OcrGeometry geometry=null;
-            if (c!=null && c.length>=4 && c[0]!=null && c[1]!=null && c[3]!=null)
-                geometry=OcrGeometry.rotated(c[0].x,c[0].y,c[1].x,c[1].y,c[3].x,c[3].y,crop.x(),crop.y());
-            Rect box=block.getBoundingBox();
-            if (geometry==null && box!=null)
-                geometry=OcrGeometry.axisAligned(box.left,box.top,box.right,box.bottom,crop.x(),crop.y());
-            if (geometry!=null) blocks.add(new Block(text,geometry,Math.max(1,block.getLines().size())));
+            if(text.isEmpty()) continue;
+            OcrGeometry geom=geometry(block.getCornerPoints(),block.getBoundingBox(),crop);
+            if(geom==null) continue;
+            ArrayList<SourceLine> lines=new ArrayList<>();
+            for(Text.Line line:block.getLines()) {
+                OcrGeometry lineBox=geometry(line.getCornerPoints(),line.getBoundingBox(),crop);
+                if(lineBox!=null && !line.getText().isBlank()) {
+                    lines.add(new SourceLine(line.getText(),lineBox,measuredSize(reference,line.getText(),lineBox.height(),ink)));
+                }
+            }
+            // Keep wrapped prose together unless the OCR geometry shows a change in text size.
+            ArrayList<Integer> breaks=new ArrayList<>();
+            for(int i=1,start=0;i<lines.size();i++) {
+                if(!TranslationFit.sameSize(lines.get(start).size(),lines.get(i).size())) {
+                    breaks.add(i);
+                    start=i;
+                }
+            }
+            int count=Math.max(1,block.getLines().size());
+            if(breaks.isEmpty() || lines.size()!=block.getLines().size()) {
+                blocks.add(new Block(text,geom,count,medianSize(lines,geom.height()/count)));
+            } else {
+                breaks.add(lines.size());
+                int start=0;
+                for(int end:breaks) {
+                    var group=lines.subList(start,end);
+                    StringBuilder part=new StringBuilder();
+                    for(var line:group) {
+                        if(part.length()>0) part.append('\n');
+                        part.append(line.text());
+                    }
+                    var groupBox=encloseLines(geom,group);
+                    blocks.add(new Block(part.toString(),groupBox,group.size(),medianSize(group,groupBox.height()/group.size())));
+                    start=end;
+                }
+            }
         }
-        if (blocks.isEmpty() && !doc.getText().trim().isEmpty()) {
-            // A recognizer can omit positioning; use the OCR crop rather than dropping the text.
+        if(blocks.isEmpty() && !doc.getText().trim().isEmpty()) {
             OcrGeometry area=OcrGeometry.axisAligned(0,0,crop.bitmap().getWidth(),crop.bitmap().getHeight(),crop.x(),crop.y());
-            if (area!=null) blocks.add(new Block(doc.getText(),area,Math.max(1,doc.getText().split("\n").length)));
+            if(area!=null) {
+                int count=Math.max(1,doc.getText().split("\n").length);
+                blocks.add(new Block(doc.getText(),area,count,area.height()/count));
+            }
         }
         return List.copyOf(blocks);
     }
+
+    private static float medianSize(List<SourceLine> lines,float fallback) {
+        if(lines.isEmpty()) return fallback;
+        var sizes=new ArrayList<Float>(lines.size());
+        for(var line:lines) sizes.add(line.size());
+        sizes.sort(Float::compare);
+        return sizes.get((sizes.size()-1)/2);
+    }
+
+    private static OcrGeometry encloseLines(OcrGeometry parent,List<SourceLine> lines) {
+        if(lines.size()==1) return lines.get(0).geometry();
+        double angle=Math.toRadians(parent.angleDegrees()),cos=Math.cos(angle),sin=Math.sin(angle);
+        float left=Float.POSITIVE_INFINITY,top=left,right=Float.NEGATIVE_INFINITY,bottom=right;
+        for(var line:lines) {
+            var g=line.geometry();
+            double a=Math.toRadians(g.angleDegrees()),c=Math.cos(a),s=Math.sin(a);
+            for(int corner=0;corner<4;corner++) {
+                float u=(corner&1)==0?0:g.width(),v=(corner&2)==0?0:g.height();
+                double dx=g.x()-parent.x()+u*c-v*s,dy=g.y()-parent.y()+u*s+v*c;
+                float x=(float)(dx*cos+dy*sin),y=(float)(dy*cos-dx*sin);
+                left=Math.min(left,x); right=Math.max(right,x); top=Math.min(top,y); bottom=Math.max(bottom,y);
+            }
+        }
+        return new OcrGeometry(parent.x()+(float)(left*cos-top*sin),parent.y()+(float)(left*sin+top*cos),
+            right-left,bottom-top,parent.angleDegrees());
+    }
+
+    private OcrGeometry translationFrame(OcrGeometry source,float size,List<Block> blocks) {
+        if(screen==null || Math.abs(source.angleDegrees())>=1f) return source;
+        float bottom=screen.getHeight();
+        if(box!=null && !displayed.isEmpty()) {
+            bottom=Math.min(bottom,(box.b()-displayed.top)*screen.getHeight()/displayed.height());
+        }
+        for(Block block:blocks) {
+            OcrGeometry next=block.geometry();
+            // The first OCR content in the same column is a hard boundary for wrapping.
+            if(next.y()>=source.y()+source.height()-1 && TranslationFit.overlapsHorizontally(source,next))
+                bottom=Math.min(bottom,next.y()-Math.min(4f,size*.15f));
+        }
+        return new OcrGeometry(source.x(),source.y(),source.width(),
+            TranslationFit.frameHeight(source.y(),source.height(),size,bottom),source.angleDegrees());
+    }
+
     void setTranslation(List<Block> blocks,List<String> translations) {
         ArrayList<TranslationBlock> frames=new ArrayList<>();
-        for (int i=0;i<blocks.size();i++) {
+        for(int i=0;i<blocks.size();i++) {
             Block block=blocks.get(i);
             String translation=translations.get(i).trim();
-            if (translation.isEmpty()) continue;
-            OcrGeometry g=block.geometry();
-            float lineHeight=g.height()/block.sourceLines();
-            float pad=Math.min(lineHeight*0.10f,Math.min(g.width(),g.height())*0.10f);
-            int width=Math.max(1,(int)(g.width()-2*pad));
-            float height=Math.max(1,g.height()-2*pad);
-            float max=Math.max(1,lineHeight*0.88f);
-            float lo=1, hi=max;
-            StaticLayout best=layout(translation,width,lo);
-            for (int step=0;step<9;step++) {
-                float size=(lo+hi)/2;
-                StaticLayout candidate=layout(translation,width,size);
-                if (candidate.getHeight()<=height) { best=candidate; lo=size; }
-                else hi=size;
-            }
-            frames.add(styledBlock(g,pad,best));
+            if(translation.isEmpty()) continue;
+            OcrGeometry source=block.geometry();
+            float size=Math.max(1,block.sourceSize());
+            OcrGeometry frame=translationFrame(source,size,blocks);
+            float pad=Math.min(size*.08f,Math.min(frame.width(),frame.height())*.08f);
+            int width=Math.max(1,(int)(frame.width()-2*pad));
+            float available=Math.max(1,frame.height()-2*pad);
+            LayoutInk fitted=TranslationFit.largestFit(size,
+                candidate -> measureInline(translation,width,(float)candidate),
+                candidate -> candidate.height()<=available && candidate.lineWidth()<=width);
+            // Even exceptionally dense translations keep every character. If a
+            // 1px font cannot fit, scale the full layout once instead of truncating it.
+            float scale=Math.min(OverlayTextFit.verticalScale(fitted.height(),available),
+                OverlayTextFit.horizontalScale(fitted.lineWidth(),width));
+            float needed=Math.max(source.height(),Math.min(frame.height(),fitted.height()*scale+2*pad));
+            OcrGeometry drawnFrame=new OcrGeometry(frame.x(),frame.y(),frame.width(),needed,frame.angleDegrees());
+            TextBackdrop backdrop=TextBackdrop.sample(this::screenPixel,source);
+            fitted.layout().getPaint().setColor(backdrop.ink());
+            frames.add(new TranslationBlock(drawnFrame,pad,fitted.layout(),backdrop,scale,fitted.top(),fitted.height(),scale));
         }
         translated=List.copyOf(frames);
         invalidate();
     }
-    private TranslationBlock styledBlock(OcrGeometry g,float pad,StaticLayout layout) {
-        OverlayPalette palette=OverlayPalette.sample(this::screenPixel,g.x(),g.y(),g.width(),g.height(),g.angleDegrees());
-        layout.getPaint().setColor(palette.ink);
-        return new TranslationBlock(g,pad,layout,palette);
+
+    private record LayoutInk(StaticLayout layout,float top,float height,float lineWidth) {}
+
+    private LayoutInk measureInline(String text,int width,float size) {
+        var wrapped=layout(text,width,size);
+        var bounds=new Rect();
+        var paint=wrapped.getPaint();
+        float top=Float.POSITIVE_INFINITY,bottom=Float.NEGATIVE_INFINITY,widest=0;
+        for(int line=0;line<wrapped.getLineCount();line++) {
+            int start=wrapped.getLineStart(line),end=wrapped.getLineVisibleEnd(line);
+            if(end>start) paint.getTextBounds(text,start,end,bounds);
+            else bounds.setEmpty();
+            if(bounds.height()==0) {
+                bounds.top=(int)Math.floor(paint.ascent());
+                bounds.bottom=(int)Math.ceil(paint.descent());
+            }
+            int baseline=wrapped.getLineBaseline(line);
+            top=Math.min(top,baseline+bounds.top);
+            bottom=Math.max(bottom,baseline+bounds.bottom);
+            widest=Math.max(widest,wrapped.getLineMax(line));
+        }
+        return new LayoutInk(wrapped,top,Math.max(1,bottom-top),widest);
+    }
+
+    private TranslationBlock styledBlock(OcrGeometry g,float pad,StaticLayout layout,
+                                         float xScale,float inkTop,float inkHeight) {
+        TextBackdrop backdrop=TextBackdrop.sample(this::screenPixel,g);
+        layout.getPaint().setColor(backdrop.ink());
+        return new TranslationBlock(g,pad,layout,backdrop,xScale,inkTop,inkHeight,1f);
     }
 
     private int screenPixel(float x,float y) {
@@ -182,7 +366,7 @@ final class SelectionView extends View {
         },x,y,width,height,0);
     }
 
-    private StaticLayout layout(String text,int width,float size) {
+    private StaticLayout layout(CharSequence text,int width,float size) {
         TextPaint paint=new TextPaint(ocrText);
         paint.setTextSize(size);
         return StaticLayout.Builder.obtain(text,0,text.length(),paint,width)
@@ -190,27 +374,43 @@ final class SelectionView extends View {
     }
     boolean setOcr(Text doc,Crop crop) {
         ArrayList<TranslationBlock> lines=new ArrayList<>();
-        for (Text.TextBlock block:doc.getTextBlocks()) {
-            for (Text.Line ln:block.getLines()) {
-                if (ln.getText().trim().isEmpty()) continue;
-                OcrGeometry geom=null;
-                Point[] corners=ln.getCornerPoints();
-                if (corners!=null && corners.length>=4 && corners[0]!=null && corners[1]!=null && corners[3]!=null) {
-                    geom=OcrGeometry.rotated(corners[0].x,corners[0].y,corners[1].x,corners[1].y,
-                        corners[3].x,corners[3].y,crop.x(),crop.y());
+        Paint reference=referencePaint();
+        Rect ink=new Rect();
+        for(Text.TextBlock block:doc.getTextBlocks()) {
+            for(Text.Line line:block.getLines()) {
+                String original=line.getText().replace('\n',' ').replace('\r',' ');
+                if(original.isBlank()) continue;
+                OcrGeometry geom=geometry(line.getCornerPoints(),line.getBoundingBox(),crop);
+                if(geom==null) continue;
+                float size=measuredSize(reference,original,geom.height(),ink);
+                float above=ink.top*size/MEASURE_SIZE, below=ink.bottom*size/MEASURE_SIZE;
+                var styled=new SpannableString(original);
+                int offset=0;
+                for(Text.Element word:line.getElements()) {
+                    String value=word.getText();
+                    int start=original.indexOf(value,offset);
+                    if(start<0 || value.isEmpty()) continue;
+                    offset=start+value.length();
+                    if(value.codePoints().filter(Character::isLetterOrDigit).limit(2).count()<2) continue;
+                    OcrGeometry wordBox=geometry(word.getCornerPoints(),word.getBoundingBox(),crop);
+                    if(wordBox==null) continue;
+                    float wordSize=measuredSize(reference,value,wordBox.height(),ink);
+                    float ratio=wordSize/size;
+                    if(ratio<.24f || ratio>1.85f || Math.abs(1f-ratio)<.16f) continue;
+                    styled.setSpan(new RelativeSizeSpan(ratio),start,offset,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    above=Math.min(above,ink.top*wordSize/MEASURE_SIZE);
+                    below=Math.max(below,ink.bottom*wordSize/MEASURE_SIZE);
                 }
-                Rect box=ln.getBoundingBox();
-                if (geom==null && box!=null)
-                    geom=OcrGeometry.axisAligned(box.left,box.top,box.right,box.bottom,crop.x(),crop.y());
-                if (geom!=null) {
-                    float pad=Math.min(geom.height()*0.10f,geom.width()*0.10f);
-                    int width=Math.max(1,(int)(geom.width()-2*pad));
-                    float size=geom.height()*0.79f;
-                    ocrText.setTextSize(size);
-                    float measured=ocrText.measureText(ln.getText());
-                    if(measured>width-1) size*=Math.max(1,width-1)/measured;
-                    lines.add(styledBlock(geom,pad,layout(ln.getText(),width,Math.max(1,size))));
-                }
+                // Do not turn a single source line into two lines, or shrink its text
+                // vertically merely because the overlay's typeface uses wider glyphs.
+                TextPaint measure=new TextPaint(ocrText);
+                measure.setTextSize(size);
+                float desired=Layout.getDesiredWidth(styled,measure);
+                int layoutWidth=Math.max(1,(int)Math.ceil(desired)+2);
+                StaticLayout fitted=layout(styled,layoutWidth,size);
+                float pad=Math.min(1f,geom.width()*.02f);
+                float scale=OverlayTextFit.horizontalScale(desired,geom.width()-2*pad);
+                lines.add(styledBlock(geom,pad,fitted,scale,fitted.getLineBaseline(0)+above,below-above));
             }
         }
         ocrLines=List.copyOf(lines);
@@ -265,8 +465,8 @@ final class SelectionView extends View {
         int offset=Math.max(0,Math.min(focusHit.offset(),layout.getText().length()-1));
         int visualLine=layout.getLineForOffset(offset);
         float scale=block.scale();
-        float left=block.padding()+layout.getLineLeft(visualLine)*scale;
-        float right=block.padding()+layout.getLineRight(visualLine)*scale;
+        float left=block.padding()+layout.getLineLeft(visualLine)*block.scaleX();
+        float right=block.padding()+layout.getLineRight(visualLine)*block.scaleX();
         float top=block.top()+layout.getLineTop(visualLine)*scale;
         float bottom=block.top()+layout.getLineBottom(visualLine)*scale;
         CropBox pixels=block.geometry().screenshotBounds(left,top,right,bottom);
@@ -301,7 +501,8 @@ final class SelectionView extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         if(screen==null || displayed.isEmpty()) return;
-        canvas.drawBitmap(screen,null,displayed,imagePaint);
+        if(introScan!=null) scanRipple.drawScene(canvas,screen,displayed,scanOrigin,scanProgress);
+        else canvas.drawBitmap(screen,null,displayed,imagePaint);
         if(box!=null && !drawing) {
             boxRect.set(box.l(),box.t(),box.r(),box.b());
             boxShape.reset();
@@ -315,8 +516,24 @@ final class SelectionView extends View {
             canvas.drawPath(boxShape,glass);
         }
         if(!drawing && !editing) {
-            drawTextOverlay(canvas);
-            if(ocrVisible) drawBadges(canvas);
+            if(ocrVisible && introScan!=null) {
+                // Recognition runs as soon as the screenshot arrives. Only the
+                // overlay is masked; the recognized, selectable text is not delayed.
+                float radius=scanRipple.ocrRadius(displayed,scanOrigin,scanProgress);
+                if(radius>0) {
+                    scanReveal.rewind();
+                    scanReveal.addCircle(displayed.left+displayed.width()*scanOrigin.x,
+                        displayed.bottom,radius,Path.Direction.CW);
+                    canvas.save();
+                    canvas.clipPath(scanReveal);
+                    drawTextOverlay(canvas);
+                    drawBadges(canvas);
+                    canvas.restore();
+                }
+            } else {
+                drawTextOverlay(canvas);
+                if(ocrVisible) drawBadges(canvas);
+            }
         }
         if(drawing) {
             canvas.drawPath(lasso,lineOutline);
@@ -374,17 +591,20 @@ final class SelectionView extends View {
             canvas.save();
             canvas.translate(g.x(),g.y());
             canvas.rotate(g.angleDegrees());
+            // Cover the source lettering instead of letting it ghost through the overlay.
+            float padding=Math.min(g.height()*.10f,6f);
+            float corner=Math.min(8f,Math.min(g.height()*.22f,g.width()*.22f));
+            ocrBackground.setColor(block.backdrop().surface());
+            canvas.drawRoundRect(-padding,-padding,g.width()+padding,g.height()+padding,corner,corner,ocrBackground);
             canvas.clipRect(0,0,g.width(),g.height());
-            ocrBackground.setColor(block.palette().textSurface);
-            canvas.drawRect(0,0,g.width(),g.height(),ocrBackground);
             StaticLayout text=block.layout();
             canvas.translate(block.padding(),block.top());
-            canvas.scale(block.scale(),block.scale());
+            canvas.scale(block.scaleX(),block.scale());
             if(range!=null && i>=range.first() && i<=range.last()) {
                 selectionPath.reset();
                 text.getSelectionPath(i==range.first()?range.start():0,
                     i==range.last()?range.end():text.getText().length(),selectionPath);
-                highlight.setColor(block.palette().selection);
+                highlight.setColor(block.backdrop().selection());
                 canvas.drawPath(selectionPath,highlight);
             }
             List<TextFind.Span> found=ocrVisible && i<findMatches.size()?findMatches.get(i):List.of();
@@ -432,8 +652,8 @@ final class SelectionView extends View {
             float endX=layout.getPrimaryHorizontal(end);
             float scale=block.scale();
             var pos=block.geometry().screenshotBounds(
-                block.padding()+Math.min(startX,endX)*scale,block.top()+layout.getLineTop(line)*scale,
-                block.padding()+Math.max(startX,endX)*scale,block.top()+layout.getLineBottom(line)*scale);
+                block.padding()+Math.min(startX,endX)*block.scaleX(),block.top()+layout.getLineTop(line)*scale,
+                block.padding()+Math.max(startX,endX)*block.scaleX(),block.top()+layout.getLineBottom(line)*scale);
             boolean numbered=badge.number()>0;
             String n=numbered?Integer.toString(badge.number()):"";
             float w=numbered?Math.max(dp(18),badgeText.measureText(n)+dp(8)):dp(10);
@@ -470,7 +690,7 @@ final class SelectionView extends View {
             if(d>=distance || (!nearest && d>0)) continue;
             StaticLayout l=b.layout();
             int line=l.getLineForVertical((int)((by-b.top())/b.scale()));
-            int off=l.getOffsetForHorizontal(line,(bx-b.padding())/b.scale());
+            int off=l.getOffsetForHorizontal(line,(bx-b.padding())/b.scaleX());
             if(off==l.getLineEnd(line) && off>l.getLineStart(line)) off--;
             best=new TextRange.Hit(i,off);
             distance=d;

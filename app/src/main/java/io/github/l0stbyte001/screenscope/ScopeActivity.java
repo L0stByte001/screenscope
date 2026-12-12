@@ -12,6 +12,10 @@ public final class ScopeActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if(Build.VERSION.SDK_INT>=34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN,0,0);
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE,0,0);
+        }
         if(Build.VERSION.SDK_INT>=33) {
             setRecentsScreenshotEnabled(false);
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -55,6 +59,11 @@ public final class ScopeActivity extends Activity {
     private void disposeUi() {
         if(capture!=null) { capture.clear(); capture=null; }
         if(scope!=null) { scope.dispose(); scope=null; }
+    }
+
+    @Override @SuppressWarnings("deprecation") public void finish() {
+        super.finish();
+        if(Build.VERSION.SDK_INT<34) overridePendingTransition(0,0);
     }
 
     @Override protected void onDestroy() {

@@ -48,7 +48,7 @@ final class ScopeSession extends VoiceInteractionSession {
         ui.removeCallbacks(openAfterWait);
         String token=capture.offer();
         Intent intent=new Intent(context,ScopeActivity.class).putExtra(ScreenCapture.EXTRA,token)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         try { startAssistantActivity(intent); }
         catch(RuntimeException unavailable) { ScreenCapture.cancel(token); capture.clear(); }
     }
